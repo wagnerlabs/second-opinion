@@ -417,14 +417,20 @@ def validate_selection(data, expected, effort):
         raise ReviewError(f"Structured /model selection does not match {expected!r} at {effort!r}: {data!r}. No fallback is allowed.")
 
 
+# When an account has no auto mode, the review runs with proceed-in-sandbox for this session only. agy's --settings
+# flag is never saved, so the user's saved settings stay as they are (their hash is checked before and after).
+SESSION_SETTINGS = {"toolPermission": "proceed-in-sandbox"}
+
+
 def choose_mode(stderr, config):
+    """Return "auto", None (saved proceed-in-sandbox) or "session" (proceed-in-sandbox for this session only)."""
     permission = config["saved_tool_permission"]
     if permission in ("always-proceed", "always-ask"):
         raise ReviewError(f"Saved toolPermission={permission} conflicts with the review permission policy; no settings were changed.")
     if FALLBACK.search(stderr):
-        if permission != "proceed-in-sandbox" or config["saved_agent_mode"] not in ("", "auto"):
-            raise ReviewError("Auto mode is unavailable and agy falls back to default mode. An existing toolPermission=proceed-in-sandbox configuration (with default or auto agentMode) is required for this account; configure it yourself if desired. The runner did not change settings or bypass permissions.")
-        return None
+        if config["saved_agent_mode"] not in ("", "auto"):
+            raise ReviewError(f"Auto mode is unavailable and agy falls back to default mode, and the saved agentMode is {config['saved_agent_mode']!r}. The runner needs default or auto agentMode; it did not change settings or bypass permissions.")
+        return None if permission == "proceed-in-sandbox" else "session"
     return "auto"
 
 
@@ -578,7 +584,8 @@ class ReviewStream:
             info = data.get("tool_info", {})
             if not isinstance(info, dict) or not isinstance(info.get("parameters", {}), dict):
                 raise ReviewError("Malformed tool_info in stream; cannot establish coverage.")
-            if data.get("state") not in ("ACTIVE", "DONE"):
+            # agy 1.5 reports a failed tool call as ERROR. It never counts as coverage and is listed as a concern.
+            if data.get("state") not in ("ACTIVE", "DONE", "ERROR"):
                 raise ReviewError("Unrecognized tool state in stream.")
             previous = self.steps.get(index, {})
             self.steps[index] = {**previous, **data, "tool_info": {**previous.get("tool_info", {}), **info}}
@@ -823,13 +830,16 @@ def execute(args, *, runtime_home=None):
         (run / "prompt.txt").write_text(prompt)
         argv = ["--model", selected, "--effort", args.effort, "--sandbox", "--disable-slash-commands=true",
                 "--print-timeout", "0", "--output-format", "stream-json", "--log-file", str(sandbox.scratch / "agy.log")]
-        if mode:
+        if mode == "auto":
             argv += ["--mode", mode]
+        elif mode == "session":
+            argv += ["--settings", json.dumps(SESSION_SETTINGS)]
         for workspace in workspaces:
             if workspace != repo:
                 argv += ["--add-dir", str(workspace)]
         argv += ["-p", prompt]
-        stream = ReviewStream(selected, repo, mode)
+        # A session-only proceed-in-sandbox must show as such in the init event, like a saved one.
+        stream = ReviewStream(selected, repo, None if mode == "session" else mode)
         try:
             _, stderr = invoke("review", argv, on_event=stream.accept, reject_fallback=mode == "auto")
         finally:
@@ -863,8 +873,8 @@ def parser():
     result.add_argument("--repo", required=True, help="Repository root, including the current uncommitted working tree")
     result.add_argument("--packet", required=True)
     result.add_argument("--manifest", required=True, help="JSON critical-material manifest")
-    result.add_argument("--model", default="gemini-4-argon")
-    result.add_argument("--effort", default="high", choices=EFFORTS)
+    result.add_argument("--model", default="gemini-4-neon")
+    result.add_argument("--effort", default="xhigh", choices=EFFORTS)
     result.add_argument("--timeout-seconds", type=float, default=1800)
     result.add_argument("--evidence-root", help="Parent of unique run directories (default: TMPDIR or /tmp); must be outside the repository")
     result.add_argument("--copy-for-checks", action="store_true", help="Prepare and verify a faithful disposable file copy for checks requiring writes")

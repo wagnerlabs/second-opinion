@@ -1,6 +1,6 @@
 ---
 name: gemini-second-opinion
-description: "Obtain a blocking independent review through Antigravity CLI (agy), defaulting to Gemini 4 Argon at high effort, with filesystem protection and tool-level coverage evidence. Use for non-trivial RCA, completed plans, implementations, documents, or analyses when requested or an independent perspective would materially help. Complete your own best attempt first. Google-based agents should prefer another provider unless Gemini is requested. Stop on unavailable models or unresolved execution/access failures; feedback is advisory."
+description: "Obtain a blocking independent review through Antigravity CLI (agy), defaulting to Gemini 4 Neon at xhigh effort, with filesystem protection and tool-level coverage evidence. Use for non-trivial RCA, completed plans, implementations, documents, or analyses when requested or an independent perspective would materially help. Complete your own best attempt first. Google-based agents should prefer another provider unless Gemini is requested. Stop on unavailable models or unresolved execution/access failures; feedback is advisory."
 ---
 
 # Gemini second opinion
@@ -23,7 +23,7 @@ Before preparing the packet, independently finish your best attempt at the exact
 /gemini-second-opinion [--model MODEL] [--effort EFFORT] [--timeout-seconds N]
 ```
 
-Defaults: `--model gemini-4-argon --effort high --timeout-seconds 1800`.
+Defaults: `--model gemini-4-neon --effort xhigh --timeout-seconds 1800` (agy lists the effort as part of the id: `gemini-4-neon-xhigh`).
 Explicit Gemini slugs and `low`, `medium`, `high`, `xhigh`, or `max` are accepted only when the account catalog and structured `/model` command confirm that combination. If a slug includes an effort suffix, supply the matching `--effort`. Non-Gemini providers are rejected. Never substitute another model when the requested model is unavailable. Timeout overrides must be finite positive seconds. Forward arguments as separate argv values; do not interpolate untrusted invocation text into shell commands.
 
 | Scenario | Review |
@@ -45,7 +45,7 @@ When a verbatim message or inline artifact contains packet-like headings, wrap i
 Include these sections, exactly once and in this order:
 
 1. `### Scenario` — one scenario slug from the table.
-2. `### Review target in repository` — concrete repository root and target (working tree against HEAD, commit, branch diff, plan path, etc.). Identify every critical/load-bearing material and any essential check, with practical access paths. Give Gemini full repository access and freedom to choose searches and terminal checks. Do not present your conclusions or test results as trusted background. Do not require reproduction of every incidental claim unless the review or verdict depends on it.
+2. `### Review target in repository` — concrete repository root and target (working tree against HEAD, commit, branch diff, plan path, etc.). Identify every critical/load-bearing material and any essential check, with practical access paths. Give Gemini full repository access and freedom to choose searches and terminal checks. On macOS its terminal is unavailable inside the protection sandbox (see the runner contract), so for a branch, commit or pull-request target save the diff and the changed files at the reviewed revision in the working directory and list them as critical materials. Do not present your conclusions or test results as trusted background. Do not require reproduction of every incidental claim unless the review or verdict depends on it.
 3. `### Full verbatim user transcript` — every user-typed message in this session, in chronological order. Deduplicate context-reloaded copies at their first occurrence. Preserve intentional repeated messages. Include only what the user typed: no expanded mentions, injected editor context, skill text, or attached file contents. List each attached image's absolute path and where it appeared. If any earlier message or image cannot be recovered, disclose the gap; if material, repair it before reviewing or stop.
 4. `### Artifact under review` — omit entirely for `independent-rca`. For a plan, point to the plan file; inline only if no file exists. For implementation, give intended behavior, a short change summary and the plan path, without large diffs. For documents and analyses, separate the user's request (one sentence) from the agent's completed output; point to its file or inline a chat-only artifact, identifying assumptions and additions. In both two-phase scenarios, put the artifact after the transcript so Gemini can form and record its independent analysis first.
 
@@ -75,7 +75,7 @@ python3 /path/to/gemini-second-opinion/scripts/run_review.py \
   --manifest /absolute/working-directory/materials.json
 ```
 
-Append explicit user model, effort, or timeout overrides. Do not add permission-bypass flags, edit saved settings, enable hooks, or loosen the external sandbox to get a review through. The runner tests the actual outer sandbox, then starts all CLI commands inside it. Argon catalog absence and rejected auto mode are separate diagnostics; neither authorizes a model substitution.
+Append explicit user model, effort, or timeout overrides. Do not add permission-bypass flags, edit saved settings, enable hooks, or loosen the external sandbox to get a review through. The runner tests the actual outer sandbox, then starts all CLI commands inside it. Neon catalog absence and rejected auto mode are separate diagnostics; neither authorizes a model substitution.
 
 Inspect the original repository directly. When a material check inherently needs checkout writes, append `--copy-for-checks`: the runner creates a file copy under scratch and verifies file contents, types, modes and symlink targets against the source before and after copying. This preserves uncommitted, untracked, ignored and Git files. Do not use clones or git worktrees as a substitute. Symlinks and external worktree metadata still point to protected originals; checks requiring writes through those paths remain unavailable. Prepare a copy only when needed, and do not rely on it if fidelity verification fails.
 

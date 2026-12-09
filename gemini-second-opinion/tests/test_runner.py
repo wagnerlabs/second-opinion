@@ -45,7 +45,7 @@ class Fixture(unittest.TestCase):
 class SelectionTests(unittest.TestCase):
     def test_defaults(self):
         args = runner.parser().parse_args(["--repo", ".", "--packet", "p", "--manifest", "m"])
-        self.assertEqual((args.model, args.effort, args.timeout_seconds), ("gemini-4-argon", "high", 1800))
+        self.assertEqual((args.model, args.effort, args.timeout_seconds), ("gemini-4-neon", "xhigh", 1800))
 
     def test_catalog_and_structured_model(self):
         selected = runner.catalog_selection("gemini-4-argon-high\tArgon\ngemini-4-argon-medium\tArgon\n", "gemini-4-argon", "high")
@@ -53,6 +53,14 @@ class SelectionTests(unittest.TestCase):
         runner.validate_selection({"id": selected, "effort": "high"}, selected, "high")
         with self.assertRaisesRegex(runner.ReviewError, "does not match"):
             runner.validate_selection({"id": selected, "effort": "medium"}, selected, "high")
+
+    def test_default_selects_neon_xhigh_from_a_real_catalog(self):
+        # Catalog lines as agy 1.5.27 printed them on Dec 9, 2026 (the effort is part of the id).
+        catalog = ("gemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-neon-xhigh\tGemini 4 Neon (XHigh)\n"
+                   "gemini-4-neon-medium\tGemini 4 Neon (Medium)\ngemini-4-hydrogen-xhigh\tGemini 4 Hydrogen (XHigh)\n"
+                   "gemini-pro-orchestrator-neon\tOrchestrator (Neon)\nclaude-opus-5-5-high\tClaude Opus 5.5 (High)\n")
+        args = runner.parser().parse_args(["--repo", ".", "--packet", "p", "--manifest", "m"])
+        self.assertEqual(runner.catalog_selection(catalog, args.model, args.effort), "gemini-4-neon-xhigh")
 
     def test_missing_model_is_not_misreported_as_effort(self):
         with self.assertRaisesRegex(runner.ReviewError, "unavailable.*catalog"):
@@ -68,13 +76,16 @@ class SelectionTests(unittest.TestCase):
         with self.assertRaisesRegex(runner.ReviewError, "metadata"):
             runner.command_data(json.dumps({"status": "SUCCESS", "num_turns": 0, "response": "gemini-4-argon-high"}), "model")
 
-    def test_auto_fallback_requires_existing_config(self):
+    def test_auto_fallback_uses_saved_or_session_proceed_in_sandbox(self):
         config = {"saved_tool_permission": "request-review", "saved_agent_mode": ""}
         warning = "warning: --mode auto is not available for this account; continuing in the default mode."
-        with self.assertRaisesRegex(runner.ReviewError, "proceed-in-sandbox"):
-            runner.choose_mode(warning, config)
+        self.assertEqual(runner.choose_mode(warning, config), "session")
         config["saved_tool_permission"] = "proceed-in-sandbox"
         self.assertIsNone(runner.choose_mode(warning, config))
+        config["saved_agent_mode"] = "plan"
+        with self.assertRaisesRegex(runner.ReviewError, "agentMode"):
+            runner.choose_mode(warning, config)
+        self.assertEqual(runner.choose_mode("", {"saved_tool_permission": "request-review", "saved_agent_mode": ""}), "auto")
 
 
 class InputAndConfigurationTests(Fixture):
@@ -343,7 +354,7 @@ else: raise SystemExit("hardlink bypass")
 class StubIntegrationTests(SandboxFixture):
     # Each end-to-end test uses the real outer sandbox, while agy is a protocol
     # fixture with no authentication.
-    def invoke(self, case="success", *, effort="high", images=False, copy=False, evidence_root=None):
+    def invoke(self, case="success", *, effort="xhigh", images=False, copy=False, evidence_root=None):
         fixture = self.root / "stub-config.json"
         fixture.write_text(json.dumps({"case": case, "settings": str(self.settings)}))
         executable = self.root / "agy stub"
@@ -357,7 +368,7 @@ class StubIntegrationTests(SandboxFixture):
             self.materials.append({"id": "picture", "path": str(picture), "kind": "image"})
             self.manifest.write_text(json.dumps({"critical_materials": self.materials}))
         args = argparse.Namespace(repo=str(self.repo), packet=str(self.packet), manifest=str(self.manifest),
-                                  evidence_root=evidence_root, model="gemini-4-argon", effort=effort,
+                                  evidence_root=evidence_root, model="gemini-4-neon", effort=effort,
                                   timeout_seconds=1.0 if case == "timeout" else 20, copy_for_checks=copy, agy=str(executable))
         run_root = Path(evidence_root) if evidence_root is not None else self.evidence
         run_root.mkdir(parents=True, exist_ok=True)
@@ -371,7 +382,7 @@ class StubIntegrationTests(SandboxFixture):
     def test_full_success_images_and_copy(self):
         code, meta, run = self.invoke(images=True, copy=True, evidence_root=str(self.root / "custom evidence"))
         self.assertEqual(code, 0, meta)
-        self.assertEqual(meta["selected_model"]["id"], "gemini-4-argon-high")
+        self.assertEqual(meta["selected_model"]["id"], "gemini-4-neon-xhigh")
         self.assertEqual(meta["status"], "awaiting-primary-agent-coverage-assessment")
         gate = json.loads((run / "gate.json").read_text())
         self.assertTrue(gate["human_review_required"])
@@ -401,10 +412,24 @@ class StubIntegrationTests(SandboxFixture):
         self.assertNotIn("--mode", argv)
         self.assertEqual(meta["effective_init"]["permission_mode"], "proceed-in-sandbox")
 
+    def test_fallback_without_saved_config_uses_session_settings(self):
+        code, meta, run = self.invoke("mode_fallback")
+        self.assertEqual(code, 0, meta)
+        argv = json.loads((run / "review.command.json").read_text())["argv"]
+        self.assertNotIn("--mode", argv)
+        self.assertEqual(json.loads(argv[argv.index("--settings") + 1]), {"toolPermission": "proceed-in-sandbox"})
+        self.assertEqual(meta["effective_init"]["permission_mode"], "proceed-in-sandbox")
+        self.assertEqual(self.settings.read_text(), "{}")
+
+    def test_session_settings_that_do_not_take_effect_fail(self):
+        code, meta, _ = self.invoke("session_ineffective")
+        self.assertNotEqual(code, 0, meta)
+        self.assertIn("not effective", meta["error"])
+
     def test_failures_are_explicit_and_preserve_evidence(self):
         cases = {
             "unavailable": "unavailable in this account", "auth": "Authentication required",
-            "mode_fallback": "Auto mode is unavailable", "settings": "protected settings.json",
+            "settings": "protected settings.json",
             "review_settings": "protected settings.json", "generated_model": "non-generative",
             "wrong_effort": "does not match", "wrong_init_model": "pinned model",
             "fallback_ineffective": "not effective", "blanket": "permission mode",

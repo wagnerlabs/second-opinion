@@ -39,9 +39,11 @@ elif args == ["models"]:
     if case == "auth":
         print("authentication required", file=sys.stderr)
         sys.exit(1)
-    families = ["gemini-3.8-flash"] if case == "unavailable" else ["gemini-4-argon", "gemini-3.8-flash"]
-    for family in families:
-        for effort in ("high", "medium"):
+    families = {"gemini-3.8-flash": ("high", "medium")}
+    if case != "unavailable":
+        families = {"gemini-4-neon": ("low", "medium", "high", "xhigh"), "gemini-4-argon": ("high", "medium"), **families}
+    for family, efforts in families.items():
+        for effort in efforts:
             print(f"{family}-{effort}\t{family} ({effort})")
     print("claude-opus-4-6\tOther provider")
 elif flag("-p") == "/config":
@@ -53,7 +55,7 @@ elif flag("-p") == "/config":
             print("settings.json: operation not permitted", file=sys.stderr)
             sys.exit(1)
         raise RuntimeError("Sandbox failed to protect settings")
-    if case in ("mode_fallback", "fallback_allowed", "fallback_ineffective"):
+    if case in ("mode_fallback", "fallback_allowed", "fallback_ineffective", "session_ineffective"):
         print("warning: --mode auto is not available for this account; continuing in the default mode.", file=sys.stderr)
     command("config", {"config": {"agentMode": "", "enableTerminalSandbox": False}})
 elif flag("-p") == "/model":
@@ -74,7 +76,10 @@ else:
     if case == "review_settings":
         print("settings.json: permission denied", file=sys.stderr)
         sys.exit(1)
+    session = json.loads(flag("--settings")) if "--settings" in args else {}
     permission = "proceed-in-sandbox" if case == "fallback_allowed" else "request-review"
+    if session.get("toolPermission") == "proceed-in-sandbox" and case != "session_ineffective":
+        permission = "proceed-in-sandbox"
     if case == "blanket":
         permission = "always-proceed"
     selected = flag("--model")
