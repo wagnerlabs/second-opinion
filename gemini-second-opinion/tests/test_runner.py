@@ -88,6 +88,26 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(runner.choose_mode("", {"saved_tool_permission": "request-review", "saved_agent_mode": ""}), "auto")
 
 
+class PromptAndTidyTests(unittest.TestCase):
+    def test_macos_prompt_says_there_is_no_terminal_and_explains_parts(self):
+        with mock.patch.object(runner.sys, "platform", "darwin"):
+            text = runner.reviewer_prompt("plan-review", Path("/run"), Path("/repo"), [], [], None)
+        self.assertIn("no terminal", text)
+        self.assertIn("review-01.md", text)
+        with mock.patch.object(runner.sys, "platform", "linux"):
+            self.assertIn("terminal checks", runner.reviewer_prompt("plan-review", Path("/run"), Path("/repo"), [], [], None))
+
+    def test_unsafe_conversation_ids_move_nothing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state, run = Path(folder, "state"), Path(folder, "run")
+            (state / "conversations").mkdir(parents=True)
+            run.mkdir()
+            (state / "conversations" / "x.pb").write_text("keep")
+            for conversation in (None, "*", "../x", "short"):
+                self.assertEqual(runner.tidy_conversation(state, conversation, run), [])
+            self.assertTrue((state / "conversations" / "x.pb").exists())
+
+
 class InputAndConfigurationTests(Fixture):
     def test_packet_and_images(self):
         picture = self.root / "an image.png"
@@ -446,6 +466,23 @@ class StubIntegrationTests(SandboxFixture):
                 self.assertIn(message, meta["error"])
                 self.assertTrue((run / "result.json").is_file())
                 self.assertEqual(meta["status"], "incomplete")
+
+    def test_long_review_parts_are_joined_after_the_status_line(self):
+        code, meta, run = self.invoke("parts")
+        self.assertEqual(code, 0, meta)
+        output = (run / "output.txt").read_text()
+        self.assertTrue(output.startswith("REVIEW STATUS: COMPLETE"))
+        self.assertLess(output.index("First part"), output.index("Second part"))
+        self.assertEqual(meta["review_parts"], 2)
+
+    def test_conversation_files_move_into_the_evidence(self):
+        (self.state / "conversations").mkdir()
+        (self.state / "brain").mkdir()
+        code, meta, run = self.invoke("conversation")
+        self.assertEqual(code, 0, meta)
+        moved = sorted(p.name for p in (run / "agy-session").iterdir())
+        self.assertEqual(moved, ["brain-65317e07-9380-46b4-9633-7780980247dc", "conversations-65317e07-9380-46b4-9633-7780980247dc.pb"])
+        self.assertEqual([p.name for p in (self.state / "conversations").iterdir()], ["other-conversation.pb"])
 
     def test_unsupported_effort_prevents_review(self):
         code, meta, run = self.invoke(effort="max")

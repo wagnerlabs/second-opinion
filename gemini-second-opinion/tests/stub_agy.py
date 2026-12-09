@@ -115,6 +115,22 @@ else:
     if case == "nonmaterial_error":
         emit({"event": "step_update", "step_update": {"step_index": 99, "state": "DONE", "step_type": "tool", "tool_name": "run_command", "tool_info": {"parameters": {"CommandLine": "missing-optional-tool"}, "error": {"type": "tool", "message": "not found"}}}})
         print("Optional tool was soft-denied", file=sys.stderr)
+    if case == "conversation":
+        # agy keeps a conversation's files under its state folder, named by the conversation id.
+        state = Path(config["settings"]).parent
+        conversation = "65317e07-9380-46b4-9633-7780980247dc"
+        (state / "conversations" / (conversation + ".pb")).write_text("conversation")
+        (state / "brain" / conversation).mkdir()
+        (state / "conversations" / "other-conversation.pb").write_text("someone else's")
+        emit({"event": "step_update", "step_update": {"conversation_id": conversation, "step_index": 98, "state": "DONE", "step_type": "agent_response"}})
+    if case == "parts":
+        # A long review written in parts, as the prompt asks when a single reply could pass 10 minutes.
+        scratch = run / "scratch"
+        (scratch / "review-02.md").write_text("Second part: the plan matches the user's request and nothing further is required.")
+        (scratch / "review-01.md").write_text("First part: the target and every critical material were inspected through the emitted tools. " * 5
+                                              + "Inspected materials: " + ", ".join(coverage))
+        emit({"event": "result", "result": {"status": "SUCCESS", "response": "REVIEW STATUS: COMPLETE"}})
+        sys.exit(0)
     status = "INCOMPLETE" if case == "incomplete_marker" else "COMPLETE"
     response = f"REVIEW STATUS: {status}\n\n" + ("This is fixture text for the completed review. The concrete target and every critical material were inspected through the emitted tools. The implementation preserves filesystem protection and records the selected model. The plan is consistent with the user request. There are no required follow-up changes in this fixture. This synthetic result validates the runner protocol only and provides no evidence of an authenticated Gemini review. ")
     response += "\nInspected materials: " + ", ".join(coverage)

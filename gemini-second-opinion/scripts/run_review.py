@@ -36,6 +36,9 @@ SCENARIOS = {
 # Deliberately exclude bin, builtin, updater, plugins, cache directories, settings,
 # config, credentials, and any parent of these locations. Never widen on failure.
 RUNTIME_DIRS = ("log", "crashes", "conversations", "brain", "annotations", "presence")
+# agy stops any single reply that runs past 10 minutes, so a long review may come as parts in the reviewer's scratch.
+REVIEW_PART = re.compile(r"^review-(\d{2})\.md$")
+CONVERSATION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{7,63}$")
 RUNTIME_FILES = (
     "history.jsonl", "conversation_summaries.db", "conversation_summaries.db-wal",
     "conversation_summaries.db-shm", "jetbox_summaries_proto.pb",
@@ -550,6 +553,7 @@ class ReviewStream:
         self.init = None
         self.result = None
         self.steps = {}
+        self.conversation = None
 
     def accept(self, event):
         if self.result is not None:
@@ -558,6 +562,8 @@ class ReviewStream:
         data = event.get(kind)
         if not isinstance(data, dict):
             raise ReviewError(f"Malformed {kind} event.")
+        if self.conversation is None and isinstance(data.get("conversation_id"), str):
+            self.conversation = data["conversation_id"]
         if kind == "init":
             if self.init is not None:
                 raise ReviewError("Duplicate stream init event.")
@@ -659,16 +665,52 @@ def references_path(parameters, names):
     return False
 
 
+def review_parts(scratch):
+    """The parts a reviewer wrote for a long review, in order. agy stops any single reply after 10 minutes."""
+    found = []
+    for path in (scratch.iterdir() if scratch.is_dir() else []):
+        match = REVIEW_PART.match(path.name)
+        if match and path.is_file() and not path.is_symlink():
+            found.append((int(match[1]), path.read_text(errors="replace").strip()))
+    return [text for _, text in sorted(found)]
+
+
+def tidy_conversation(state, conversation, run):
+    """Move what agy kept for this review's conversation (files named by its id) into the evidence directory, so
+    reviews don't build up in the user's agy history. Lines agy adds to its shared history files stay there."""
+    if not isinstance(conversation, str) or not CONVERSATION_ID.match(conversation):
+        return []
+    moved = []
+    for path in sorted(state.glob("*/" + conversation + "*")):
+        if path.is_symlink() or not within(path, state):
+            continue
+        destination = run / "agy-session"
+        destination.mkdir(exist_ok=True)
+        target = destination / (path.parent.name + "-" + path.name)
+        shutil.move(str(path), str(target))
+        moved.append(str(target))
+    return moved
+
+
 def reviewer_prompt(scenario, run, repo, materials, checks, copy):
+    terminal = ("You have no terminal in this review: macOS can't start agy's terminal sandbox inside the\n"
+                "protection sandbox, so terminal calls fail. Read files by path with your file tools; the packet\n"
+                "lists the materials, including any diffs and files at the reviewed revision."
+                if sys.platform == "darwin" else
+                "You choose your own repository searches, file reads, and terminal checks.")
     return f"""You are an independent second-opinion reviewer. {SCENARIOS[scenario]}
 The repository root is {repo}. Read the packet at {run / 'packet.md'}.
 For the two-phase scenarios, read its transcript and context before its Artifact
-section. You choose your own repository searches, file reads, and terminal checks.
+section. {terminal}
 Do not treat the invoking agent's claims as established facts.
 
 Filesystem protection is enforced externally. Original files, configuration,
 credentials, executables, packet, and images are read-only. You may write temporary
-review files only under {run / 'scratch'}. Do not change external services, send
+review files only under {run / 'scratch'}. agy stops any single reply that runs past
+10 minutes, so read and analyse in steps. If your review is long, write it in parts in
+that folder: review-01.md, review-02.md and so on, each written with its own call, in
+order; then reply with only the REVIEW STATUS line. The caller joins the parts after it.
+Do not change external services, send
 messages, push commits, install plugins, change permissions, or invoke executable
 hooks/sidecars. Network is available for model access and read-only research,
 subject to existing agy permissions. Never bypass a denial or request new grants.
@@ -846,6 +888,14 @@ def execute(args, *, runtime_home=None):
             metadata["effective_init"] = stream.init
             if stream.result and isinstance(stream.result.get("response"), str):
                 (run / "output.txt").write_text(stream.result["response"])
+            try:
+                metadata["agy_session"] = tidy_conversation(home / ".gemini/antigravity-cli", stream.conversation, run)
+            except OSError as error:
+                metadata["agy_session"] = {"not_moved": str(error)}
+        parts = review_parts(sandbox.scratch)
+        if parts and stream.result and isinstance(stream.result.get("response"), str):
+            stream.result["response"] = stream.result["response"].rstrip() + "\n\n" + "\n\n".join(parts) + "\n"
+            metadata["review_parts"] = len(parts)
         response, gate = prepare(stream.finish, materials, stderr)
         for item in materials:
             if prepare(digest, Path(item["path"]), deadline) != item["sha256"]:
