@@ -1,6 +1,6 @@
 ---
 name: gpt-second-opinion
-description: "Sends a blocking, time-expensive review packet to GPT-6.2 Astra via Codex CLI at maximum reasoning effort and standard speed by default (OpenAI fast mode is opt-in), inspecting the repo in a read-only sandbox. Use for non-trivial RCA, plans, implementations, documents, or analyses when the user asks or an agent judges a second opinion worthwhile, generally once per artifact. For newly requested work, invoke only after the primary agent has completed its best attempt; never use the reviewer to develop or finish it. Primarily for non-OpenAI agents; GPT/OpenAI agents should prefer claude-second-opinion for perspective diversity unless the user requests GPT or task constraints favor it. Once invoked, block until the review has accessed all critical material and been considered; repair and rerun execution, access, or coverage failures, and stop after unremediable failure unless the user waives. Feedback is advisory; disagreement never requires approval or rerun."
+description: "Sends a blocking, time-expensive review packet to the latest Astra via Codex CLI at maximum reasoning effort and standard speed by default (OpenAI fast mode is opt-in), inspecting the repo in a read-only sandbox. Use for non-trivial RCA, plans, implementations, documents, or analyses when the user asks or an agent judges a second opinion worthwhile, generally once per artifact. For newly requested work, invoke only after the primary agent has completed its best attempt; never use the reviewer to develop or finish it. Primarily for non-OpenAI agents; GPT/OpenAI agents should prefer claude-second-opinion for perspective diversity unless the user requests GPT or task constraints favor it. Once invoked, block until the review has accessed all critical material and been considered; repair and rerun execution, access, or coverage failures, and stop after unremediable failure unless the user waives. Feedback is advisory; disagreement never requires approval or rerun."
 ---
 
 # GPT second opinion
@@ -37,11 +37,19 @@ This gate applies before packet construction or reviewer invocation.
 /gpt-second-opinion [--fast | --no-fast]
 ```
 
-- `/gpt-second-opinion` — uses GPT-6.2 Astra with `max` effort at standard speed (default)
-- `/gpt-second-opinion --fast` — uses GPT-6.2 Astra with `max` effort in OpenAI fast mode
+- `/gpt-second-opinion` — uses the latest Astra with `max` effort at standard speed (default)
+- `/gpt-second-opinion --fast` — uses the latest Astra with `max` effort in OpenAI fast mode
 - `/gpt-second-opinion --no-fast` — explicitly selects standard speed (retained for compatibility)
 
 Fast mode is disabled by default. Pass `--fast` to enable it for a specific review. The skill passes the choice as command-line configuration for that invocation, so it does not change the caller's persistent Codex settings.
+
+## Model selection — latest Astra by default
+
+- Before **every invocation**, verify the latest released Astra model and its exact model ID using current official OpenAI documentation or a freshly refreshed Codex model catalog. Do not rely on this skill's dated example, memory, an old model cache, or the caller's default model.
+- As of December 11, 2026, the current model is **GPT-6.3 Astra**, `gpt-6.3-astra`. This is a dated reference, not a permanent pin: use a newer Astra release when available without waiting for this skill to be edited.
+- Unless the user explicitly requests another model for this review, select the latest Astra. Do not silently substitute an older Astra, a different model family, or a cheaper/faster variant. If freshness cannot be verified or the selected model is unavailable to the current Codex account, stop and report the blocker rather than downgrading.
+- Set `ASTRA_MODEL` to the verified exact ID in the shell that will run the review. For the current release, use `export ASTRA_MODEL="gpt-6.3-astra"`; replace that value after verifying a newer release. If execution uses a fresh shell, set the verified value there again. Never invent a `latest` alias.
+- Keep `max` reasoning effort and standard speed unless the user explicitly requests otherwise; `--fast` changes speed, not model selection. Record the selected model and the source/date of verification in the run directory (outside the review packet), and check the execution evidence for an unexpected model substitution.
 
 ## Review completion gate
 
@@ -214,6 +222,7 @@ Run this as a shell command. Set `SCENARIO` to match the packet, and substitute 
 Inspect the original repository directly by default: keep `REVIEW_ROOT="$REPO_ROOT"` and use the Codex `read-only` sandbox. `read-only` prevents modification of the original repository; it does not hide the repository or substitute a copy for direct inspection. Prefer checks that do not write, such as piping generated input directly to a validator. Only when a material check inherently must write inside its checkout, create a faithful disposable copy of the exact review target under the second-opinion run directory, verify that its diff or artifact hashes match the source target, point the packet and `REVIEW_ROOT` to that copy, and use `workspace-write` only for the disposable copy. Do not use a copy merely for reading or write-free checks, and never make the original repository writable merely to complete a review. If a faithful disposable target cannot be prepared safely, treat the check as unavailable under the completion gate.
 
 ```sh
+: "${ASTRA_MODEL:?Set ASTRA_MODEL to the latest Astra model ID verified for this invocation}"
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 REVIEW_ROOT="$REPO_ROOT"
 SANDBOX_MODE="read-only"
@@ -257,7 +266,7 @@ COMPLETION_REQUIREMENT='Before returning, verify that you actually read and eval
 PROMPT="$PROMPT $COMPLETION_REQUIREMENT"
 
 cd "$REVIEW_ROOT" && codex exec \
-  -m gpt-6.2-astra \
+  -m "$ASTRA_MODEL" \
   -c model_reasoning_effort=max \
   -c features.fast_mode="$FAST_MODE" \
   -c service_tier="$SERVICE_TIER" \
