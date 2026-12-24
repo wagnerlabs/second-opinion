@@ -1,6 +1,6 @@
 ---
 name: claude-second-opinion
-description: "Sends a blocking, time-expensive review packet to Claude Fable 5.2 via CLI at max effort and standard speed by default, with user-requested fast mode, explicit Fable 5 and Opus 5.5 options and an optional saved Claude login to run on, inspecting the repo read-only. Use for non-trivial RCA, plans, implementations, documents, or analyses when the user asks or an agent judges a second opinion worthwhile, generally once per artifact. For newly requested work, invoke only after the primary agent has completed its best attempt; never use the reviewer to develop or finish it. Primarily for non-Anthropic agents; Claude/Anthropic agents should prefer gpt-second-opinion for perspective diversity unless the user requests Claude or task constraints favor it. Once invoked, block until the review has accessed all critical material and been considered; repair and rerun execution, access, or coverage failures, and stop after unremediable failure unless the user waives. Feedback is advisory; disagreement never requires approval or rerun."
+description: "Sends a blocking, time-expensive review packet to Claude Opus 5.6 via CLI at xhigh effort and standard speed by default, with user-requested fast mode, explicit Opus 5.5, Fable 5.2 and Fable 5 options and an optional saved Claude login to run on, inspecting the repo read-only. Use for non-trivial RCA, plans, implementations, documents, or analyses when the user asks or an agent judges a second opinion worthwhile, generally once per artifact. For newly requested work, invoke only after the primary agent has completed its best attempt; never use the reviewer to develop or finish it. Primarily for non-Anthropic agents; Claude/Anthropic agents should prefer gpt-second-opinion for perspective diversity unless the user requests Claude or task constraints favor it. Once invoked, block until the review has accessed all critical material and been considered; repair and rerun execution, access, or coverage failures, and stop after unremediable failure unless the user waives. Feedback is advisory; disagreement never requires approval or rerun."
 ---
 
 # Claude second opinion
@@ -23,12 +23,12 @@ description: "Sends a blocking, time-expensive review packet to Claude Fable 5.2
 
 ## Reviewer default and per-review fallback
 
-- **Every new review defaults to Fable 5.2 at `max` effort and standard speed**, unless the user explicitly selects another supported model, effort, or fast mode for that review.
-- If Fable cannot be used for a particular review, use **Opus 5.5 as the fallback for that review only**. Base this decision on a concrete limitation affecting that review, such as model unavailability or an unsupported required capability; do not switch merely because Fable's feedback is unfavorable.
-- Select the fallback through the existing per-invocation arguments: `/claude-second-opinion opus` selects `claude-opus-5-5` at `max` effort and standard speed. Preserve any effort or fast-mode choice explicitly requested for that review. This is an agent-selected, case-by-case fallback, not an automatic retry on every command failure.
-- **Fallback is not sticky.** Do not change the skill's Fable 5.2 default, persistent Claude settings, or future-review routing. At the next review, start from Fable 5.2 again and assess any limitation afresh; a previous fallback is not permission to keep using Opus 5.5.
+- **Every new review defaults to Opus 5.6 at `xhigh` effort and standard speed**, unless the user explicitly selects another supported model, effort, or fast mode for that review.
+- If Opus 5.6 cannot be used for a particular review, use **Opus 5.5 as the fallback for that review only**. Base this decision on a concrete limitation affecting that review, such as model unavailability or an unsupported required capability; do not switch merely because the reviewer's feedback is unfavorable.
+- Use `/claude-second-opinion opus-5.5` to select `claude-opus-5-5` at `max` effort and standard speed. Preserve any effort or fast-mode choice explicitly requested for that review. This is an agent-selected, case-by-case fallback, not an automatic retry on every command failure.
+- **Fallback is not sticky.** Do not change the skill's Opus 5.6 default, persistent Claude settings, or future-review routing. At the next review, start from Opus 5.6 again and assess any limitation afresh.
 - Briefly disclose why the fallback was needed and which model actually performed the review. Keep the same complete review scope, read-only restrictions, and review completion gate. Repair missing inputs or access problems rather than assuming a model switch fixes them. If neither reviewer can complete the review after safe, in-scope remediation, follow the stop-and-report rule.
-- **A login the user names.** The user may choose the Claude login that runs the review by pointing at the settings folder of an existing, signed-in Claude Code login: `--config-dir=<folder>`, or the `CLAUDE_SECOND_OPINION_CONFIG_DIR` environment variable for a path with spaces. The command then runs the reviewer on that login only. It sets `CLAUDE_CONFIG_DIR` to the folder, ignores API keys, tokens and provider switches in the environment, and stops unless `claude auth status` shows that folder's own signed-in claude.ai login. Judge whether Fable can be used on that login, not on another one: the Opus 5.5 fallback applies only when Fable can't run there, and runs with the same `--config-dir`. When you report a fallback or a used-up allowance, name the login you checked. If the user names an account without saying where its login is saved, find it in their instructions or ask; never guess, and never run the review on a different login.
+- **A login the user names.** The user may choose the Claude login that runs the review by pointing at the settings folder of an existing, signed-in Claude Code login: `--config-dir=<folder>`, or the `CLAUDE_SECOND_OPINION_CONFIG_DIR` environment variable for a path with spaces. The command then runs the reviewer on that login only. It sets `CLAUDE_CONFIG_DIR` to the folder, ignores API keys, tokens and provider switches in the environment, and stops unless `claude auth status` shows that folder's own signed-in claude.ai login. Use the Opus 5.5 fallback only when Opus 5.6 cannot run on that login. Keep the same `--config-dir`. When you report a fallback or a used-up allowance, name the login you checked. If the user names an account without saying where its login is saved, find it in their instructions or ask; never guess, and never run the review on a different login.
 
 ## Primary-agent completion gate
 
@@ -56,26 +56,25 @@ Exactly one `REVIEW STATUS: COMPLETE` marker and no `REVIEW STATUS: INCOMPLETE` 
 If the completion gate fails:
 
 1. Identify a concrete execution, access, packet, or review-coverage failure before rerunning. If that cause can be corrected without user input or new authority, fix it and rerun the second-opinion review. This is required, not optional. Examples include repairing the packet or prompt, correcting a scenario or path, provisioning already-authorized read-only access, adding missing primary material, or enabling a safe local validator inside the enforced read-only sandbox. Do not change the reviewed artifact merely to obtain a more favorable verdict, do not repeat an unchanged failing command, and validate the replacement output against this gate. Attempts required to obtain the first valid review do not count as additional discretionary reviews under the default-frequency rule.
-2. If Claude reviewed only part of the intended scope, treat the whole pass as incomplete. Repair and rerun it; do not fill the gap yourself and continue. If the concrete failure prevents using Fable for this review, apply the per-review Opus 5.5 fallback above and validate the replacement review against the same completion gate.
+2. If Claude reviewed only part of the intended scope, treat the whole pass as incomplete. Repair and rerun it; do not fill the gap yourself and continue. If the concrete failure prevents using Opus 5.6 for this review, apply the per-review Opus 5.5 fallback above and validate the replacement review against the same completion gate.
 3. Only after safe, in-scope remediation is exhausted, if the review still cannot be completed as intended or the remaining remediation requires unavailable credentials, user input, new authority, or an external state change, **stop the task under review**. This is a pause for the user's decision, not permission to finish the work. Tell the user what failed, what was attempted, and what is needed, and provide the run-directory evidence when available. Do not implement, revise, finalize, or return the reviewed artifact as though the review occurred. Resume only after a valid review completes or the user explicitly directs you to proceed without it.
 
 ## Usage
 
 ```
-/claude-second-opinion [model] [effort] [--fast]
+/claude-second-opinion [model] [effort] [--fast] [--config-dir=<folder>]
 ```
 
-- `/claude-second-opinion` — uses Fable 5.2 with `max` effort at standard speed (default)
-- `/claude-second-opinion --fast` — uses Fable 5.2 with `max` effort in fast mode
+- `/claude-second-opinion` or `/claude-second-opinion opus` — uses Opus 5.6 with `xhigh` effort at standard speed (default)
+- `/claude-second-opinion --fast` — uses Opus 5.6 with `xhigh` effort in fast mode
+- `/claude-second-opinion max` or `/claude-second-opinion opus-5.6 max` — uses Opus 5.6 with `max` effort at standard speed
+- `/claude-second-opinion opus-5.5` — uses Opus 5.5 with `max` effort at standard speed
 - `/claude-second-opinion fable` — uses Fable 5.2 with `max` effort at standard speed
 - `/claude-second-opinion fable xhigh --fast` — uses Fable 5.2 with `xhigh` effort in fast mode
 - `/claude-second-opinion fable-5` — uses Fable 5 with `max` effort at standard speed
-- `/claude-second-opinion opus` — uses Opus 5.5 with `max` effort at standard speed
-- `/claude-second-opinion opus xhigh --fast` — uses Opus 5.5 with `xhigh` effort in fast mode
-- `/claude-second-opinion opus-5.5 --fast` — uses Opus 5.5 with `max` effort in fast mode
 - `/claude-second-opinion --config-dir=~/.claude-work` — uses the default reviewer on the Claude login saved in `~/.claude-work`. It combines with any form above, for example `/claude-second-opinion opus xhigh --config-dir=~/.claude-work`.
 
-Supported models are `fable` / `fable-5.2` (Fable 5.2), `fable-5` (Fable 5), `opus` / `opus-5.5` (Opus 5.5). Supported effort values are `xhigh` and `max`. If you pass only an effort value, it applies to the default Fable 5.2 model.
+Supported models are `opus` / `opus-5.6` (Opus 5.6), `opus-5.5` (Opus 5.5), `fable` / `fable-5.2` (Fable 5.2), and `fable-5` (Fable 5). Supported effort values are `xhigh` and `max`. If you pass only an effort value, it applies to the default Opus 5.6 model.
 Fast mode is disabled by default. Pass `--fast` only when the user explicitly requests fast mode for that specific review; do not enable it at agent discretion. The skill passes the choice as a command-line session setting, so it does not change the caller's persistent Claude settings.
 For a requested fast run, the command also skips Claude Code's client-side fast-mode organization preflight. This lets setup-token and gateway users reach the authoritative Anthropic API check instead of receiving a false "disabled by your organization" result. The API still rejects fast requests when the organization actually disables them.
 
@@ -253,8 +252,8 @@ PACKET_PATH="/var/folders/.../claude-second-opinion.AbC123/packet.md"
 OUT_PATH="/var/folders/.../claude-second-opinion.AbC123/output.txt"
 CLAUDE_BIN="claude"  # Use the executable verified by the auth preflight above.
 
-MODEL="claude-fable-5-2"
-EFFORT="max"
+MODEL="claude-opus-5-6"
+EFFORT="xhigh"
 FAST_MODE="false"
 FAST_MODE_OPTION_SEEN="false"
 MODEL_ARG=""
@@ -297,7 +296,7 @@ if [ -n "$CONFIG_ARG" ]; then
         elif [ -z "$EFFORT_ARG" ]; then
           EFFORT_ARG="$ARG"
         else
-          printf 'Unsupported claude-second-opinion arguments: %s\nUse no argument for Fable 5.2 max at standard speed, an effort only, "<model> <effort>", and optionally --fast when the user requests it.\n' "$CONFIG_ARG" >&2
+          printf 'Unsupported claude-second-opinion arguments: %s\nUse no argument for Opus 5.6 xhigh at standard speed, an effort only, "<model> <effort>", and optionally --fast when the user requests it.\n' "$CONFIG_ARG" >&2
           exit 2
         fi
         ;;
@@ -307,7 +306,11 @@ if [ -n "$CONFIG_ARG" ]; then
   case "$MODEL_ARG" in
     "")
       ;;
-    opus|opus-5.5|opus-5-5|claude-opus-5.5|claude-opus-5-5)
+    opus|opus-5.6|opus-5-6|claude-opus-5.6|claude-opus-5-6)
+      MODEL="claude-opus-5-6"
+      EFFORT="${EFFORT_ARG:-xhigh}"
+      ;;
+    opus-5.5|opus-5-5|claude-opus-5.5|claude-opus-5-5)
       MODEL="claude-opus-5-5"
       EFFORT="${EFFORT_ARG:-max}"
       ;;
@@ -320,7 +323,6 @@ if [ -n "$CONFIG_ARG" ]; then
       EFFORT="${EFFORT_ARG:-max}"
       ;;
     xhigh|max)
-      MODEL="claude-fable-5-2"
       EFFORT="$MODEL_ARG"
       if [ -n "$EFFORT_ARG" ]; then
         printf 'Unsupported claude-second-opinion arguments: %s\nAn effort-only invocation accepts one effort value plus optional --fast.\n' "$CONFIG_ARG" >&2
@@ -328,7 +330,7 @@ if [ -n "$CONFIG_ARG" ]; then
       fi
       ;;
     *)
-      printf 'Unsupported claude-second-opinion model or effort: %s\nSupported models: opus, opus-5.5, fable, fable-5.2, fable-5. Supported efforts: xhigh, max.\n' "$MODEL_ARG" >&2
+      printf 'Unsupported claude-second-opinion model or effort: %s\nSupported models: opus, opus-5.6, opus-5.5, fable, fable-5.2, fable-5. Supported efforts: xhigh, max.\n' "$MODEL_ARG" >&2
       exit 2
       ;;
   esac
@@ -342,7 +344,9 @@ case "$EFFORT" in
     ;;
 esac
 
-if [ "$MODEL" = "claude-fable-5-2" ] && [ "$EFFORT" != "max" ]; then
+if [ "$MODEL" = "claude-opus-5-6" ] && [ "$EFFORT" != "xhigh" ]; then
+  printf 'Warning: Opus 5.6 defaults to xhigh effort; using explicitly requested effort: %s\n' "$EFFORT" >&2
+elif [ "$MODEL" = "claude-fable-5-2" ] && [ "$EFFORT" != "max" ]; then
   printf 'Warning: Fable 5.2 defaults to max effort; using explicitly requested effort: %s\n' "$EFFORT" >&2
 elif [ "$MODEL" = "claude-fable-5" ] && [ "$EFFORT" != "max" ]; then
   printf 'Warning: Fable 5 defaults to max effort; using explicitly requested effort: %s\n' "$EFFORT" >&2
