@@ -623,11 +623,14 @@ class ReviewStream:
                 info = step.get("tool_info", {})
                 tool = step.get("tool_name", info.get("name", ""))
                 parameters = info.get("parameters", {})
-                if (step.get("state") != "DONE" or info.get("error") or info.get("output") is None
+                # agy 1.6 views images with read_file plus ImageOptions and logs no output for them.
+                viewed = (material["kind"] == "image" and tool == "read_file"
+                          and isinstance(parameters.get("ImageOptions"), dict))
+                if (step.get("state") != "DONE" or info.get("error") or (info.get("output") is None and not viewed)
                         or not references_path(parameters, names)):
                     continue
                 if material["kind"] == "image":
-                    if tool not in ("view_file", "view_image"):
+                    if tool not in ("view_file", "view_image") and not viewed:
                         continue
                 elif tool not in ("view_file", "read_file", "run_command", "read_resource"):
                     continue
@@ -736,7 +739,8 @@ Identify the material ids and paths actually inspected, including packet.
 Tool parameters must identify the file path; the caller independently matches
 the CLI's tool events to the material manifest.
 Reading only filenames, metadata, hashes, or an invoking-agent summary is not
-content inspection. Use view_file/view_image to inspect images. Include enough
+content inspection. Use view_file/view_image to inspect images, or read_file
+with ImageOptions where that is the image viewer. Include enough
 evidence for the invoking agent to verify full content and scope coverage.
 """
 

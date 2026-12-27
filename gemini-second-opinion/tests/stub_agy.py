@@ -105,6 +105,16 @@ else:
         tool = "run_command" if case == "image_terminal" and item["kind"] == "image" else "view_file"
         info = {"name": tool, "parameters": {"AbsolutePath": str(path)},
                 "output": "image decoded" if item["kind"] == "image" else data.decode()}
+        if case in ("read_file_viewer", "read_file_plain_image", "read_file_image_error"):
+            # agy 1.6 reads everything with read_file. An image view has ImageOptions and no output.
+            tool = "read_file"
+            info = {"name": tool, "parameters": {"Path": str(path)}}
+            if item["kind"] != "image":
+                info["output"] = f"{len(data.splitlines())} lines, {len(data)} bytes"
+            elif case != "read_file_plain_image":
+                info["parameters"]["ImageOptions"] = {"MediaResolution": "high"}
+            if item["kind"] == "image" and case == "read_file_image_error":
+                info["error"] = {"type": "TOOL_ERROR", "message": "file does not exist"}
         if case == "tool_error" and index == len(material_list):
             info["error"] = {"type": "permission", "message": "access denied"}
             info["output"] = ""

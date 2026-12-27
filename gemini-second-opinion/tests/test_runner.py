@@ -495,6 +495,20 @@ class StubIntegrationTests(SandboxFixture):
         self.assertNotEqual(code, 0)
         self.assertIn("picture", meta["error"])
 
+    def test_read_file_with_image_options_counts_as_viewing(self):
+        code, meta, run = self.invoke("read_file_viewer", images=True)
+        self.assertEqual(code, 0, meta)
+        gate = json.loads((run / "gate.json").read_text())
+        self.assertEqual(set(gate["coverage_candidates"]), {"packet", "target", "picture"})
+
+    def test_plain_or_failed_read_file_is_not_an_image_view(self):
+        for case in ("read_file_plain_image", "read_file_image_error"):
+            with self.subTest(case=case):
+                self.materials = [item for item in self.materials if item["id"] != "picture"]
+                code, meta, _ = self.invoke(case, images=True)
+                self.assertNotEqual(code, 0)
+                self.assertIn("picture", meta["error"])
+
     def test_errors_retained_for_materiality_assessment(self):
         code, meta, run = self.invoke("nonmaterial_error")
         self.assertEqual(code, 0, meta)
